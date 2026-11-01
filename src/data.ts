@@ -111,11 +111,12 @@ export type Project = {
 export const projects: Project[] = [
   {
     title: 'HR+ Platform',
-    tag: 'In progress',
-    text: 'Internal HRMS covering leave, payroll, recruitment, helpdesk and OKRs, with role-based permissions enforced by Postgres row level security and AI-assisted resume matching.',
-    stack: ['React', 'Supabase', 'PostgreSQL', 'SQL RLS', 'Tailwind', 'Framer Motion'],
-    url: 'https://hrms-five-alpha.vercel.app/',
+    tag: 'Live demo',
+    text: 'HRMS for a small Indian company: attendance with clock-in, time off with holiday-aware balances, one approvals inbox, Indian payroll (PF, ESI, PT and TDS) with printable payslips, hiring with AI resume match scores, goals and reviews, a helpdesk with automatic triage, and an HR assistant that answers from company policy. Sign in as any of five roles to try it.',
+    stack: ['Next.js', 'React', 'TypeScript', 'Cloudflare D1', 'Workers AI', 'Drizzle ORM', 'Tailwind', 'Motion'],
+    url: 'https://hrms-3hp7.vercel.app/',
     image: '/projects/hrms.webp',
+    gallery: ['/projects/hrms-payroll.webp', '/projects/hrms-analytics.webp'],
   },
   {
     title: 'SmartTracker+',
