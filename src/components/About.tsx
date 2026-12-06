@@ -12,12 +12,12 @@ export default function About() {
       // Words darken one by one as the reader scrolls through the paragraph.
       gsap.fromTo(
         '.about-text .word',
-        { opacity: 0.15 },
+        { opacity: 0.25 },
         {
           opacity: 1,
           stagger: 0.1,
           ease: 'none',
-          scrollTrigger: { trigger: '.about-text', start: 'top 85%', end: 'bottom 55%', scrub: true },
+          scrollTrigger: { trigger: '.about-text', start: 'top 90%', end: 'bottom 80%', scrub: true },
         },
       );
       gsap.from('.job-row', {
@@ -128,7 +128,7 @@ function JobTimeline() {
                   <span className="mt-0.5 block text-muted">{job.company}</span>
                 </span>
                 <span className="flex items-center gap-4">
-                  <span className="text-right font-mono text-[13px] leading-relaxed text-muted">
+                  <span className="font-mono text-[13px] leading-relaxed text-muted sm:text-right">
                     {shortDate(job.start)} — {job.end ? shortDate(job.end) : 'Present'}
                     <span className="block text-ink">{formatSpan(jobMonths(job))}</span>
                   </span>

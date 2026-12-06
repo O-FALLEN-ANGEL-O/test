@@ -19,9 +19,12 @@ export function startSmoothScroll() {
   gsap.ticker.lagSmoothing(0);
 }
 
+/** Height of the fixed nav bar, so anchored sections land below it rather than under it. */
+const NAV_OFFSET = 72;
+
 export function scrollToTarget(target: string | number) {
   if (lenis) {
-    lenis.scrollTo(target, { duration: 1.4 });
+    lenis.scrollTo(target, { duration: 1.4, offset: typeof target === 'number' ? 0 : -NAV_OFFSET });
     return;
   }
   if (typeof target === 'number') window.scrollTo({ top: target });

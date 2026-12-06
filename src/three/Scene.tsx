@@ -25,15 +25,15 @@ function Blob() {
     const { width: vw, height: vh, aspect } = state.viewport;
     const narrow = aspect < 1;
     const c = narrow ? 1 : sceneState.corner;
-    const cx = vw / 2 + (narrow ? 0.05 : 0.3);
-    const cy = vh / 2 - (narrow ? 0.3 : 0.3);
+    const cx = vw / 2 + (narrow ? 0.12 : 0.3);
+    const cy = vh / 2 - (narrow ? 0.12 : 0.3);
     const tx = sceneState.x + (cx - sceneState.x) * c;
     const ty = sceneState.y + (cy - sceneState.y) * c;
     const tz = sceneState.z * (1 - c);
     g.position.x += (tx - g.position.x) * k;
     g.position.y += (ty - g.position.y) * k;
     g.position.z += (tz - g.position.z) * k;
-    const s = sceneState.scale + ((narrow ? 0.32 : 0.4) - sceneState.scale) * c;
+    const s = sceneState.scale + ((narrow ? 0.22 : 0.4) - sceneState.scale) * c;
     g.scale.setScalar(g.scale.x + (s - g.scale.x) * k);
 
     if (!prefersReducedMotion) m.rotation.y += delta * 0.12;

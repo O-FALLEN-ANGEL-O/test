@@ -106,6 +106,8 @@ export type Project = {
   image?: string;
   /** Extra screenshots shown in the project dialog after `image`. */
   gallery?: string[];
+  /** Short heads-up shown next to the live-site button (e.g. a slow cold start). */
+  note?: string;
 };
 
 export const projects: Project[] = [
@@ -154,6 +156,7 @@ export const moreProjects: Project[] = [
     stack: ['React', 'Tailwind', 'Axios', 'FastAPI'],
     url: 'https://remote-pc1.onrender.com/',
     image: '/projects/remote-pc.webp',
+    note: 'Hosted on a free tier that sleeps when idle, so the first load can take about 30 seconds.',
   },
   {
     title: 'AI To-Do Hub',

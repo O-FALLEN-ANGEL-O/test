@@ -248,6 +248,7 @@ function ProjectDialog({ project, onClose }: { project: Project | null; onClose:
                 </li>
               ))}
             </ul>
+            {p.note && p.url && <p className="mt-6 text-sm text-muted">{p.note}</p>}
             <div className="mt-8 flex flex-wrap items-center gap-3">
               {p.url ? (
                 <a href={p.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-full bg-ink px-6 py-3.5 text-[15px] font-medium text-bg">
