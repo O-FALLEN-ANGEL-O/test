@@ -106,16 +106,19 @@ export type Project = {
   image?: string;
   /** Extra screenshots shown in the project dialog after `image`. */
   gallery?: string[];
+  /** Short heads-up shown next to the live-site button (e.g. a slow cold start). */
+  note?: string;
 };
 
 export const projects: Project[] = [
   {
     title: 'HR+ Platform',
-    tag: 'In progress',
-    text: 'Internal HRMS covering leave, payroll, recruitment, helpdesk and OKRs, with role-based permissions enforced by Postgres row level security and AI-assisted resume matching.',
-    stack: ['React', 'Supabase', 'PostgreSQL', 'SQL RLS', 'Tailwind', 'Framer Motion'],
-    url: 'https://hrms-five-alpha.vercel.app/',
+    tag: 'Live demo',
+    text: 'HRMS for a small Indian company: attendance with clock-in, time off with holiday-aware balances, one approvals inbox, Indian payroll (PF, ESI, PT and TDS) with printable payslips, hiring with AI resume match scores, goals and reviews, a helpdesk with automatic triage, and an HR assistant that answers from company policy. Runs on Cloudflare Workers at the edge next to its D1 database. Sign in as any of five roles to try it.',
+    stack: ['Next.js', 'TypeScript', 'Cloudflare Workers', 'Cloudflare D1', 'Workers AI', 'Drizzle ORM', 'Tailwind'],
+    url: 'https://hr.praxel.space/',
     image: '/projects/hrms.webp',
+    gallery: ['/projects/hrms-payroll.webp', '/projects/hrms-analytics.webp'],
   },
   {
     title: 'SmartTracker+',
@@ -153,6 +156,7 @@ export const moreProjects: Project[] = [
     stack: ['React', 'Tailwind', 'Axios', 'FastAPI'],
     url: 'https://remote-pc1.onrender.com/',
     image: '/projects/remote-pc.webp',
+    note: 'Hosted on a free tier that sleeps when idle, so the first load can take about 30 seconds.',
   },
   {
     title: 'AI To-Do Hub',

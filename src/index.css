@@ -35,6 +35,11 @@ html.lenis body {
   overflow: hidden;
 }
 
+/* Native anchor jumps (no smooth scroll) also clear the fixed nav bar. */
+[id] {
+  scroll-margin-top: 72px;
+}
+
 body {
   font-family: var(--font-sans);
   background: var(--color-bg);

@@ -100,6 +100,8 @@ async function deliver(data: FormData): Promise<Outcome> {
 function ContactForm() {
   const [status, setStatus] = useState<Status>('idle');
   const [letter, setLetter] = useState({ name: '', message: '' });
+  // Pre-filled email for when sending from the page fails, so the message isn't lost.
+  const [fallbackHref, setFallbackHref] = useState('');
   const formRef = useRef<HTMLFormElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const flyer = useRef<HTMLDivElement>(null);
@@ -177,12 +179,12 @@ function ContactForm() {
       return;
     }
     // Unwind the envelope back into the form, keeping what the visitor typed.
+    const body = `${message}\n\n— ${name} (${data.get('email')})`;
+    const mailto = `mailto:${profile.email}?subject=${encodeURIComponent(`Portfolio enquiry from ${name}`)}&body=${encodeURIComponent(body)}`;
     const settle = () => {
+      setFallbackHref(mailto);
       setStatus(outcome === 'mailto' ? 'idle' : outcome === 'blocked' ? 'blocked' : 'error');
-      if (outcome === 'mailto') {
-        const body = `${message}\n\n— ${name} (${data.get('email')})`;
-        window.location.href = `mailto:${profile.email}?subject=${encodeURIComponent('Portfolio enquiry')}&body=${encodeURIComponent(body)}`;
-      }
+      if (outcome === 'mailto') window.location.href = mailto;
     };
     if (tl.current) tl.current.eventCallback('onReverseComplete', settle).timeScale(2).reverse();
     else settle();
@@ -237,10 +239,31 @@ function ContactForm() {
               </svg>
             </button>
           </Magnetic>
-          <p role="status" className="text-sm text-[#c9c9c6]">
-            {status === 'error' && `Couldn’t send just now — please email ${profile.email}.`}
-            {status === 'blocked' && `That didn’t pass our spam check. Please try again, or email ${profile.email}.`}
-          </p>
+        </div>
+        <div role="status" aria-live="polite">
+          {(status === 'error' || status === 'blocked') && (
+            <div className="rounded-xl border border-[#5a5a5a] p-4 text-sm leading-relaxed text-[#e4e4e1]">
+              <p>
+                {status === 'blocked'
+                  ? 'That didn’t pass the spam check, so it wasn’t sent.'
+                  : 'Your message couldn’t be sent from this page — an ad or privacy blocker can cause this.'}{' '}
+                Nothing you typed is lost.
+              </p>
+              <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2">
+                <a
+                  href={fallbackHref || `mailto:${profile.email}`}
+                  className="inline-flex items-center gap-2 rounded-full border border-white px-4 py-2 font-medium text-white transition-colors hover:bg-white hover:text-ink"
+                >
+                  Send it by email instead ↗
+                </a>
+                {status === 'blocked' && (
+                  <button type="submit" className="link-underline font-medium text-white">
+                    Try again
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
         </div>
         {RECAPTCHA_SITE_KEY && (
           <p className="text-xs leading-relaxed text-[#9a9a96]">
