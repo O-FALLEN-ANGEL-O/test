@@ -191,78 +191,94 @@ function ProjectDialog({ project, onClose }: { project: Project | null; onClose:
     <dialog
       ref={ref}
       aria-labelledby="project-dialog-title"
-      data-lenis-prevent
       onClose={() => {
         lockScroll(false);
         onClose();
       }}
       onClick={(e) => e.target === ref.current && ref.current.close()}
-      className="project-dialog m-auto w-[min(92vw,760px)] max-h-[90svh] overflow-y-auto rounded-[24px] border border-line bg-bg p-0 text-ink shadow-2xl"
+      className="project-dialog m-auto w-[min(92vw,760px)] max-h-[90svh] overflow-hidden rounded-[24px] border border-line bg-bg p-0 text-ink shadow-2xl open:flex open:flex-col"
     >
       {p && (
-        <div>
-          {shots.length ? (
-            <div>
-              <img
-                src={shots[shot] ?? shots[0]}
-                alt={`${p.title} screenshot ${shot + 1} of ${shots.length}`}
-                width={800}
-                height={500}
-                className="block aspect-[16/9] w-full bg-surface object-cover object-top"
-              />
-              {shots.length > 1 && (
-                <div className="flex gap-2 px-6 pt-4 md:px-8">
-                  {shots.map((src, i) => (
-                    <button
-                      key={src}
-                      type="button"
-                      onClick={() => setShot(i)}
-                      aria-label={`Show screenshot ${i + 1}`}
-                      aria-pressed={i === shot}
-                      className={`overflow-hidden rounded-lg border-2 transition-colors ${i === shot ? 'border-ink' : 'border-transparent opacity-60 hover:opacity-100'}`}
-                    >
-                      <img src={src} alt="" width={96} height={60} className="block h-[54px] w-[86px] object-cover object-top" />
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          ) : (
-            <div className="flex aspect-[16/7] w-full items-center justify-center bg-surface text-4xl font-semibold tracking-tight text-ink/25">
-              {p.title}
-            </div>
-          )}
-          <div className="p-6 md:p-8">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <h3 id="project-dialog-title" className="text-3xl font-semibold tracking-tight">
+        <>
+          {/* Always reachable, whatever the screen height. */}
+          <button
+            type="button"
+            onClick={() => ref.current?.close()}
+            aria-label="Close"
+            className="absolute right-3 top-3 z-10 flex h-10 w-10 items-center justify-center rounded-full bg-bg/90 text-ink shadow-md backdrop-blur transition-colors hover:bg-ink hover:text-bg"
+          >
+            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+              <path d="M6 6l12 12M18 6 6 18" />
+            </svg>
+          </button>
+
+          {/* Scrollable body */}
+          <div data-lenis-prevent className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+            {shots.length ? (
+              <div>
+                <img
+                  src={shots[shot] ?? shots[0]}
+                  alt={`${p.title} screenshot ${shot + 1} of ${shots.length}`}
+                  width={800}
+                  height={500}
+                  className="block aspect-[16/9] max-h-[38svh] w-full bg-surface object-cover object-top"
+                />
+                {shots.length > 1 && (
+                  <div className="flex gap-2 px-6 pt-4 md:px-8">
+                    {shots.map((src, i) => (
+                      <button
+                        key={src}
+                        type="button"
+                        onClick={() => setShot(i)}
+                        aria-label={`Show screenshot ${i + 1}`}
+                        aria-pressed={i === shot}
+                        className={`overflow-hidden rounded-lg border-2 transition-colors ${i === shot ? 'border-ink' : 'border-transparent opacity-60 hover:opacity-100'}`}
+                      >
+                        <img src={src} alt="" width={96} height={60} className="block h-[54px] w-[86px] object-cover object-top" />
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="flex aspect-[16/7] max-h-[30svh] w-full items-center justify-center bg-surface text-4xl font-semibold tracking-tight text-ink/25">
                 {p.title}
-              </h3>
-              <span className="rounded-full bg-surface px-3 py-1 font-mono text-xs text-muted">{p.tag}</span>
-            </div>
-            <p className="mt-4 text-[17px] leading-relaxed text-muted">{p.text}</p>
-            <h4 className="eyebrow mt-6">Built with</h4>
-            <ul className="mt-3 flex flex-wrap gap-2">
-              {p.stack.map((s) => (
-                <li key={s} className="rounded-full border border-line px-3 py-1.5 text-sm">
-                  {s}
-                </li>
-              ))}
-            </ul>
-            {p.note && p.url && <p className="mt-6 text-sm text-muted">{p.note}</p>}
-            <div className="mt-8 flex flex-wrap items-center gap-3">
-              {p.url ? (
-                <a href={p.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-full bg-ink px-6 py-3.5 text-[15px] font-medium text-bg">
-                  Visit live site <span aria-hidden="true">↗</span>
-                </a>
-              ) : (
-                <span className="rounded-full bg-surface px-6 py-3.5 text-[15px] text-muted">Live demo coming soon</span>
-              )}
-              <button type="button" onClick={() => ref.current?.close()} className="rounded-full border border-line px-6 py-3.5 text-[15px] font-medium hover:border-ink">
-                Close
-              </button>
+              </div>
+            )}
+            <div className="p-6 md:px-8 md:pt-7 md:pb-6">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <h3 id="project-dialog-title" className="text-3xl font-semibold tracking-tight">
+                  {p.title}
+                </h3>
+                <span className="rounded-full bg-surface px-3 py-1 font-mono text-xs text-muted">{p.tag}</span>
+              </div>
+              <p className="mt-4 text-[17px] leading-relaxed text-muted">{p.text}</p>
+              <h4 className="eyebrow mt-6">Built with</h4>
+              <ul className="mt-3 flex flex-wrap gap-2">
+                {p.stack.map((s) => (
+                  <li key={s} className="rounded-full border border-line px-3 py-1.5 text-sm">
+                    {s}
+                  </li>
+                ))}
+              </ul>
+              {p.note && p.url && <p className="mt-6 text-sm text-muted">{p.note}</p>}
             </div>
           </div>
-        </div>
+
+          {/* Actions stay pinned to the bottom so they're always visible. */}
+          <div className="flex shrink-0 flex-wrap items-center gap-3 border-t border-line bg-bg px-6 py-4 md:px-8">
+            {p.url ? (
+              <a href={p.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-full bg-ink px-6 py-3.5 text-[15px] font-medium text-bg">
+                Visit live site <span aria-hidden="true">↗</span>
+              </a>
+            ) : (
+              <span className="rounded-full bg-surface px-6 py-3.5 text-[15px] text-muted">Live demo coming soon</span>
+            )}
+            <button type="button" onClick={() => ref.current?.close()} className="rounded-full border border-line px-6 py-3.5 text-[15px] font-medium hover:border-ink">
+              Close
+            </button>
+          </div>
+        </>
       )}
     </dialog>
   );
