@@ -1,0 +1,22 @@
+# One Worker serves the built site (../web/dist) and the Rust API under /api/*.
+name = "scam-xray"
+main = "build/worker/shim.mjs"
+compatibility_date = "2025-09-01"
+
+[build]
+command = "worker-build --release"
+
+[assets]
+directory = "../web/dist"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "scam-xray"
+# Replace with the id printed by `wrangler d1 create scam-xray`.
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"
+
+# Secret (never commit it): wrangler secret put IP_SALT
+# It turns reporter IPs into one-way fingerprints for rate limits; reports are refused without it.

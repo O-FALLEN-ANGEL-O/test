@@ -1,0 +1,17 @@
+{
+  "name": "scam-xray",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "engine": "cd ../engine && cargo build --release --target wasm32-unknown-unknown --features wasm && wasm-bindgen --target web --no-typescript --out-dir ../web/src/engine target/wasm32-unknown-unknown/release/xray_engine.wasm",
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "build:single": "tsc --noEmit && vite build --mode single --outDir dist-single",
+    "preview": "vite preview"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3",
+    "vite": "7.1.9"
+  }
+}
