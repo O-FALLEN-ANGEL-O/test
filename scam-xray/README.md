@@ -23,12 +23,17 @@ Tap **Investigate link** on any link card and the Worker looks it up for you, so
 - **Who registered it:** RDAP lookup for each domain on the way: registration date and age, expiry, registrar, owner or "hidden by a privacy service", owner country, registrar abuse email and phone, name servers.
 - **Where it's hosted:** IP, network name, address range and the host's abuse contact; flags sites hidden behind Cloudflare.
 - **What the page asks for:** page title and the visible form fields (password, OTP, card, PIN, Aadhaar...), and APK downloads. Hidden inputs and script text are ignored.
+- **Smarter page checks (no AI, no API keys):** the page's own visible words go through the same scam engine as the message; it flags pages that pull logos straight from the real bank's site, forms that send what you type to another site, `upi://pay` payment links, pushes to WhatsApp or Telegram, and free website builders (blogspot, netlify, firebase...).
+- **Known phishing list:** every hop is checked against the free [OpenPhish community feed](https://github.com/openphish/public_feed) (non-commercial use; cached 3 hours).
 - **Plain findings:** a days-old domain, a hidden owner on a young domain, a bank name on a site that isn't the bank's, an APK, a password box on a lookalike.
+- **Automatic:** risky links are investigated as soon as you X-ray a message. Switch it off with one tick; the choice is remembered on your device.
 
 Private addresses, localhost and odd ports are refused. Results are cached for an hour.
 
 ## Report it
 
+- **Short links:** the short-link service's own abuse desk (Bitly, TinyURL, is.gd, Rebrandly, ShortURL.at, T.LY) so it kills the link and the account behind it.
+- **Who made it:** the app never tries to unmask anyone. It lists which companies hold the records that identify the person (the short-link account, the domain's real registrant, the hosting customer), and the complaint pack asks the investigating officer to request them. Only the police can make them hand those over.
 - **One click:** prefilled emails to the registrar's and host's abuse desks (evidence and dates included), the Cloudflare abuse form when the site hides behind Cloudflare, and Google Safe Browsing so browsers show a red warning.
 - **Complaint pack:** everything the government forms ask for (fraud type, medium, date, number, country, links, UPI IDs, why it's fraud, who owns the link, the message text) in one block to copy or save as a file.
 - **Government portals:** links to Chakshu (sancharsaathi.gov.in/sfc, when no money was lost) and cybercrime.gov.in (after calling 1930, when money was lost). Both need you to log in with your own mobile number and OTP, so the app can't file for you; you paste the pack and attach a screenshot.
@@ -79,7 +84,7 @@ cd ../web && npm run build && cd ../api && npx wrangler deploy
 | POST | `/api/report` | `{ items: [{kind, h, masked}], family?, channel }`. Validates hashes, masks and family ids; 15 reports per reporter per day; cross-site writes refused. |
 | GET | `/api/feed` | Latest reports, masked. |
 | GET | `/api/stats` | Reports in the last 30 days by family. |
-| GET | `/api/inspect?url=<link>` | Redirect chain, RDAP owner and abuse contacts per domain, hosting, page fields, findings and report targets. 40 per reporter per day; cached 1 hour. |
+| GET | `/api/inspect?url=<link>` | Redirect chain, RDAP owner and abuse contacts per domain, hosting, page checks, phishing-list match, findings, report targets and who holds the records. 40 per reporter per day; cached 1 hour. |
 
 No message text is stored. Investigated links are not stored either (only a salted reporter hash and time, for the rate limit). Reporter IPs are kept only as salted hashes for the rate limit.
 

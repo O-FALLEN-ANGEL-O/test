@@ -459,3 +459,10 @@ pub fn extract(text: &str) -> Vec<Indicator> {
     out.sort_by_key(|i| i.span.0);
     out
 }
+
+/// The brand that owns this host, if it is one of the known official brand domains
+/// (banks, payment apps, government services). `None` for everything else.
+pub fn brand_owner(host: &str) -> Option<&'static str> {
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    BRANDS.iter().find(|(_, _, doms)| doms.iter().any(|d| host_is(&host, d))).map(|(_, name, _)| *name)
+}

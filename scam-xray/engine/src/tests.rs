@@ -102,3 +102,10 @@ fn link_notes_api() {
     assert!(notes.iter().all(|n| n.level == "ok"), "{notes:?}");
     assert_eq!(host_of("HTTP://user@Example.COM:8080/x"), "example.com");
 }
+
+#[test]
+fn brand_owner_api() {
+    assert_eq!(crate::brand_owner("www.sbi.co.in"), Some("SBI"));
+    assert_eq!(crate::brand_owner("sbi.co.in.evil.xyz"), None);
+    assert_eq!(crate::brand_owner("fonts.googleapis.com"), None);
+}

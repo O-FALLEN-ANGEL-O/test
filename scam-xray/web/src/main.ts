@@ -305,7 +305,8 @@ function mailBody(x: Inspection) {
     '',
     c ? `Received by ${c.channel} on ${new Date().toLocaleDateString('en-IN')}. Message text:\n${c.text}` : '',
     '',
-    'Please suspend this domain / take down this content.',
+    'Please disable this link / suspend this domain and take down the content.',
+    'Please also preserve the account and access records behind it, in case Indian law enforcement requests them.',
   ]
     .filter((l, i, a) => l !== '' || a[i - 1] !== '')
     .join('\n');
@@ -350,6 +351,12 @@ function renderInspection(k: number, x: Inspection) {
         ['Title', p.title],
         ['Type', p.apk ? 'Android app download (APK)' : p.content_type],
         ['Asks for', p.asks.join(', ') || 'Nothing sensitive found'],
+        ['Form sends to', p.sends_to.join(', ') || null],
+        ['Copies files from', p.copies.join(', ') || null],
+        ['Pushes you to', p.chat.join(', ') || null],
+        ['Payment', p.upi_pay ? 'Opens a UPI payment' : null],
+        ['Page wording', p.text_score != null ? `${p.text_score}/100${p.text_family ? ' · ' + p.text_family : ''}` : null],
+        ['Phishing list', x.listed ? `On OpenPhish: ${x.listed}` : 'Not on OpenPhish'],
       ])
     : '<p class="fine">The page could not be read.</p>';
   const subj = encodeURIComponent(`Phishing / scam site report: ${x.domains[x.domains.length - 1]?.name ?? x.final_url}`);
@@ -358,7 +365,7 @@ function renderInspection(k: number, x: Inspection) {
     .map((t) =>
       t.kind === 'email'
         ? `<li><a class="ghost small btn" href="mailto:${esc(t.to)}?subject=${subj}&body=${body}">Email report</a><span><b>${esc(t.who)}</b> · ${esc(t.to)}<br><span class="fine">${esc(t.why)}</span></span></li>`
-        : `<li><a class="ghost small btn" href="${esc(t.to)}" target="_blank" rel="noopener">Open form</a><span><b>${esc(t.who)}</b><br><span class="fine">${esc(t.why)}${t.who.startsWith('Google') ? ' If the address is not filled in, paste: ' + esc(x.final_url) : ''}</span></span></li>`,
+        : `<li><a class="ghost small btn" href="${esc(t.to)}" target="_blank" rel="noopener">Open form</a><span><b>${esc(t.who)}</b><br><span class="fine">${esc(t.why)} ${t.who.startsWith('Google') ? 'If the address is not filled in, paste' : 'Paste this link into the form'}: ${esc(t.who.includes('short link') ? x.input : x.final_url)}</span></span></li>`,
     )
     .join('');
   el.innerHTML = `
@@ -368,16 +375,40 @@ function renderInspection(k: number, x: Inspection) {
       <section><h4>Who registered it</h4>${doms}</section>
       <section><h4>Where it's hosted</h4>${host}<h4>The page</h4>${page}</section>
     </div>
+    ${x.custodians.length ? `<section class="custody"><h4>Who can name the person behind it</h4><p class="fine">The person's identity is private and only the police can demand it. These companies hold the records; the complaint pack tells the police to ask them.</p><ul>${x.custodians.map((c) => `<li><b>${esc(c.who)}</b> holds ${esc(c.holds)}.</li>`).join('')}</ul></section>` : ''}
     <section class="targets"><h4>Report this link</h4><p class="fine">Each button opens your email app or the official form with the evidence filled in. You check it and press send.</p><ul>${targets}</ul></section>
     <p class="fine">Checked ${new Date(x.checked_at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}. Scam sites sometimes show checkers a harmless page, so a clean result isn't proof of safety.</p>`;
   el.hidden = false;
 }
 
-$('inds').addEventListener('click', async (e) => {
+$('inds').addEventListener('click', (e) => {
   const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-inspect]');
-  if (!btn || !current) return;
+  if (btn) investigate(btn);
+});
+
+function autoOn() {
+  try {
+    return localStorage.getItem('sx-auto') !== 'off';
+  } catch {
+    return true;
+  }
+}
+
+/** Investigate every risky link on its own, if the person left auto mode on. */
+function autoInvestigate(r: Report) {
+  if (!autoOn() || r.verdict === 'clear' || current?.example) return;
+  r.indicators.forEach((i, k) => {
+    if (i.kind !== 'link' || !i.notes.some((n) => n.level !== 'ok')) return;
+    const btn = document.querySelector<HTMLButtonElement>(`button[data-inspect="${k}"]`);
+    if (btn) investigate(btn);
+  });
+}
+
+async function investigate(btn: HTMLButtonElement) {
+  if (!current || btn.disabled) return;
   const k = Number(btn.dataset.inspect);
-  const ind = current.report.indicators[k];
+  const mine = current.report;
+  const ind = mine.indicators[k];
   const el = $(`insp-${k}`);
   const url = /^https?:\/\//i.test(ind.value) ? ind.value : `http://${ind.value}`;
   btn.disabled = true;
@@ -386,6 +417,7 @@ $('inds').addEventListener('click', async (e) => {
   el.innerHTML = '<p class="fine">Following the link and looking up its owner. This takes up to half a minute.</p>';
   try {
     const x = await inspect(url);
+    if (current?.report !== mine) return; // a newer message was checked meanwhile
     inspections.set(ind.value, x);
     renderInspection(k, x);
     renderPack();
@@ -393,10 +425,11 @@ $('inds').addEventListener('click', async (e) => {
   } catch (err) {
     const m = (err as Error).message;
     el.innerHTML = `<p class="fine">${esc(m === 'offline' || m.includes('abort') || m.includes('fetch') ? "Couldn't reach the link checker. It needs the online version of Scam X-ray." : m)}</p>`;
+    if (current?.report !== mine) return;
     btn.disabled = false;
     btn.textContent = 'Try again';
   }
-});
+}
 
 // ---------------- complaint pack ----------------
 
@@ -431,6 +464,16 @@ function packText() {
     if (d?.registered) lines.push(`- Domain ${d.name} registered ${fmtDate(d.registered)}${age(d.age_days)} via ${d.registrar ?? 'unknown registrar'}`);
     if (x.hosting?.ips.length) lines.push(`- Hosted at ${x.hosting.ips[0]}${x.hosting.network ? ` (${x.hosting.network}${x.hosting.country ? ', ' + x.hosting.country : ''})` : ''}`);
     for (const f of x.findings.filter((f) => f.level === 'bad')) lines.push(`- ${f.text}`);
+  }
+  const holders = [...inspections.entries()].filter(([link]) => by('link').some((i) => i.value === link)).flatMap(([, x]) => x.custodians);
+  if (holders.length) {
+    lines.push('', 'Request to the investigating officer:', 'Please obtain the identity of the person behind these links from:');
+    const seen = new Set<string>();
+    for (const h of holders) {
+      const t = `- ${h.who}: ${h.holds}`;
+      if (!seen.has(t)) lines.push(t);
+      seen.add(t);
+    }
   }
   lines.push('', 'Message text:', c.text, '', 'Money lost: none (change this if you paid anything; then call 1930 first)');
   return lines.filter((l, i, a) => l !== '' || a[i - 1] !== '').join('\n');
@@ -515,6 +558,7 @@ function renderTricks(list: Family[]) {
 function run(text: string, sender: string, example = false) {
   const report = analyze(text, sender);
   current = { report, text, channel, example, from: sender };
+  inspections.clear();
   const num = renderFilm(text, report, example);
   renderVerdict(report);
   renderPlay(report);
@@ -522,6 +566,7 @@ function run(text: string, sender: string, example = false) {
   renderSteps(report);
   renderPack();
   checkCrowd(report);
+  autoInvestigate(report);
 }
 
 function setChannel(v: string) {
@@ -540,6 +585,16 @@ function loadExample(id: string, scroll = false) {
 }
 
 function wire() {
+  const auto = $<HTMLInputElement>('auto-insp');
+  auto.checked = autoOn();
+  auto.addEventListener('change', () => {
+    try {
+      localStorage.setItem('sx-auto', auto.checked ? 'on' : 'off');
+    } catch {
+      /* private mode: setting lasts for this visit only */
+    }
+    if (auto.checked && current) autoInvestigate(current.report);
+  });
   $('examples').innerHTML = EXAMPLES.map((e) => `<button type="button" data-id="${e.id}" aria-pressed="false">${e.safe ? '<span class="ok-dot"></span>' : ''}${esc(e.label)}</button>`).join('');
   $('examples').addEventListener('click', (e) => {
     const id = (e.target as HTMLElement).closest('button')?.dataset.id;

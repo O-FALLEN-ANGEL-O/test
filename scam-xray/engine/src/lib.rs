@@ -419,3 +419,8 @@ pub fn host_of(url: &str) -> String {
 pub fn registrable_domain(host: &str) -> String {
     indicators::registrable(host)
 }
+
+/// The brand that officially owns `host` (e.g. "SBI" for sbi.co.in), if any.
+pub fn brand_owner(host: &str) -> Option<&'static str> {
+    indicators::brand_owner(host)
+}

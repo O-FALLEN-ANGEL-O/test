@@ -14,6 +14,28 @@ const MAX_HOPS: usize = 8;
 const HOP_MS: u64 = 6000;
 const LOOKUP_MS: u64 = 6000;
 const PAGE_BYTES: usize = 96 * 1024;
+const FEED_BYTES: usize = 4 * 1024 * 1024;
+const OPENPHISH: &str = "https://raw.githubusercontent.com/openphish/public_feed/refs/heads/main/feed.txt";
+
+/// Free website builders and hosting where anyone can publish a page in minutes.
+const FREE_HOSTS: &[&str] = &[
+    "netlify.app", "vercel.app", "pages.dev", "workers.dev", "web.app", "firebaseapp.com", "github.io", "gitlab.io",
+    "blogspot.com", "weebly.com", "weeblysite.com", "wixsite.com", "000webhostapp.com", "glitch.me", "ngrok-free.app",
+    "ngrok.io", "ngrok.app", "herokuapp.com", "onrender.com", "repl.co", "replit.app", "sites.google.com", "framer.app",
+    "webflow.io", "square.site", "godaddysites.com", "mystrikingly.com", "carrd.co", "tiiny.site", "surge.sh",
+    "azurewebsites.net", "appspot.com", "r2.dev", "ipfs.io", "dweb.link", "translate.goog",
+];
+
+/// Short-link services and where they take abuse reports (from their own pages / phish.report).
+const SHORTENER_DESKS: &[(&[&str], &str, &str, &str)] = &[
+    (&["bit.ly", "bitly.com", "j.mp", "bitly.is"], "Bitly", "form", "https://bitly.is/reporting-abuse"),
+    (&["tinyurl.com"], "TinyURL", "email", "abuse@tinyurl.com"),
+    (&["is.gd", "v.gd"], "is.gd", "email", "abuse@is.gd"),
+    (&["rebrand.ly"], "Rebrandly", "email", "abuse@rebrandly.com"),
+    (&["shorturl.at"], "ShortURL.at", "form", "https://www.shorturl.at/report-malicious-url.php"),
+    (&["t.ly"], "T.LY", "form", "https://t.ly/help/trust-safety/report-abuse"),
+];
+
 const UA: &str = "Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36";
 
 #[derive(Serialize, Default)]
@@ -32,6 +54,23 @@ pub struct Page {
     pub forms: usize,
     pub apk: bool,
     pub bytes: usize,
+    /// Official brands whose own files (logos, styles) this page loads, e.g. "SBI (sbi.co.in)".
+    pub copies: Vec<String>,
+    /// Other sites the page's forms send what you type to.
+    pub sends_to: Vec<String>,
+    /// Chat apps the page pushes you to.
+    pub chat: Vec<&'static str>,
+    /// The page opens a UPI payment (upi://pay).
+    pub upi_pay: bool,
+    /// The scam engine's score and pattern for the page's own visible words.
+    pub text_score: Option<u32>,
+    pub text_family: Option<String>,
+    #[serde(skip)]
+    pub res_hosts: Vec<String>,
+    #[serde(skip)]
+    pub form_hosts: Vec<String>,
+    #[serde(skip)]
+    pub text: String,
 }
 
 #[derive(Serialize, Default, Clone)]
@@ -64,6 +103,12 @@ pub struct Hosting {
 }
 
 #[derive(Serialize)]
+pub struct Custodian {
+    pub who: String,
+    pub holds: String,
+}
+
+#[derive(Serialize)]
 pub struct Target {
     pub who: String,
     pub kind: &'static str, // "email" | "form"
@@ -81,7 +126,33 @@ pub struct Inspection {
     pub hosting: Option<Hosting>,
     pub findings: Vec<Note>,
     pub targets: Vec<Target>,
+    /// Who holds the records that identify the person behind the link. Only the
+    /// police can make them hand those over; we never try to.
+    pub custodians: Vec<Custodian>,
+    /// Name of the public phishing list the link is on, if any.
+    pub listed: Option<String>,
     pub checked_at: f64,
+}
+
+fn host_is(host: &str, d: &str) -> bool {
+    host == d || host.ends_with(&format!(".{d}"))
+}
+
+fn free_host(host: &str) -> Option<&'static str> {
+    FREE_HOSTS.iter().copied().find(|d| host_is(host, d))
+}
+
+fn shortener_desk(host: &str) -> Option<(&'static str, &'static str, &'static str)> {
+    SHORTENER_DESKS.iter().find(|(hs, ..)| hs.iter().any(|d| host_is(host, d))).map(|(_, n, k, t)| (*n, *k, *t))
+}
+
+/// Largest char boundary at or below `i` (pages are not always clean UTF-8 after a cut).
+fn fl(s: &str, i: usize) -> usize {
+    let mut i = i.min(s.len());
+    while !s.is_char_boundary(i) {
+        i -= 1;
+    }
+    i
 }
 
 fn bad(t: String) -> Note {
@@ -167,17 +238,130 @@ pub fn allowed(u: &Url) -> std::result::Result<(), &'static str> {
 }
 
 async fn read_capped(r: &mut Response) -> Vec<u8> {
+    read_upto(r, PAGE_BYTES).await
+}
+
+async fn read_upto(r: &mut Response, cap: usize) -> Vec<u8> {
     let mut out = Vec::new();
     if let Ok(mut s) = r.stream() {
         while let Some(Ok(chunk)) = s.next().await {
             out.extend_from_slice(&chunk);
-            if out.len() >= PAGE_BYTES {
-                out.truncate(PAGE_BYTES);
+            if out.len() >= cap {
+                out.truncate(cap);
                 break;
             }
         }
     }
     out
+}
+
+/// Hosts of absolute URLs in the given attributes (src=, href=, action=).
+fn abs_hosts(lower: &str, attrs: &[&str], max: usize) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for a in attrs {
+        let mut from = 0;
+        while let Some(i) = lower[from..].find(a) {
+            let s = from + i + a.len();
+            from = s;
+            let rest = lower[s..fl(lower, s + 300)].trim_start_matches(['"', '\'', ' ']);
+            let Some(r) = rest.strip_prefix("https://").or_else(|| rest.strip_prefix("http://")).or_else(|| rest.strip_prefix("//")) else { continue };
+            let h: String = r.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '.' || *c == '-').collect();
+            if h.contains('.') && !out.contains(&h) {
+                out.push(h);
+                if out.len() >= max {
+                    return out;
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The words a visitor actually sees: tags, scripts and styles removed.
+fn visible_text(raw: &str) -> String {
+    let lower = raw.to_ascii_lowercase();
+    let b = raw.as_bytes();
+    let mut out = String::new();
+    let mut i = 0;
+    'outer: while i < raw.len() && out.len() < 6000 {
+        if b[i] == b'<' {
+            for (open, close) in [("<script", "</script>"), ("<style", "</style>"), ("<noscript", "</noscript>"), ("<!--", "-->")] {
+                if lower[i..].starts_with(open) {
+                    match lower[i..].find(close) {
+                        Some(e) => {
+                            i += e + close.len();
+                            continue 'outer;
+                        }
+                        None => break 'outer,
+                    }
+                }
+            }
+            match lower[i..].find('>') {
+                Some(e) => {
+                    i += e + 1;
+                    out.push(' ');
+                }
+                None => break,
+            }
+        } else {
+            let next = raw[i..].find('<').map(|e| i + e).unwrap_or(raw.len());
+            out.push_str(&raw[i..next]);
+            i = next;
+        }
+    }
+    let t = decode_entities(&out);
+    t.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(3500).collect()
+}
+
+/// The free OpenPhish community feed, kept in the Worker cache for 3 hours.
+async fn phish_feed() -> Option<String> {
+    let cache = Cache::default();
+    let key = "https://cache.scam-xray.internal/openphish-feed";
+    if let Ok(Some(mut hit)) = cache.get(key, false).await {
+        return hit.text().await.ok();
+    }
+    let req = get(OPENPHISH, "text/plain", true).ok()?;
+    let mut r = with_timeout(req, LOOKUP_MS).await.ok()?;
+    if r.status_code() != 200 {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&read_upto(&mut r, FEED_BYTES).await).to_string();
+    if text.len() < 100 {
+        return None;
+    }
+    let mut resp = Response::ok(text.clone()).ok()?;
+    resp.headers_mut().set("Cache-Control", "public, max-age=10800").ok()?;
+    let _ = cache.put(key, resp).await;
+    Some(text)
+}
+
+/// Exact match on a listed URL, or the same site when that site isn't shared hosting.
+pub fn on_feed(feed: &str, urls: &[String]) -> Option<(String, bool)> {
+    let norm = |u: &str| u.trim().trim_end_matches('/').to_ascii_lowercase();
+    let wanted: Vec<String> = urls.iter().map(|u| norm(u)).collect();
+    let hosts: Vec<String> = urls
+        .iter()
+        .filter_map(|u| Url::parse(u).ok()?.host_str().map(|h| h.to_ascii_lowercase()))
+        .filter(|h| free_host(h).is_none() && shortener_desk(h).is_none() && xray_engine::brand_owner(h).is_none())
+        .collect();
+    let mut site_hit = None;
+    for line in feed.lines() {
+        let l = norm(line);
+        if l.is_empty() {
+            continue;
+        }
+        if wanted.contains(&l) {
+            return Some((line.trim().to_string(), true));
+        }
+        if site_hit.is_none() {
+            if let Some(h) = Url::parse(line.trim()).ok().and_then(|u| u.host_str().map(|h| h.to_ascii_lowercase())) {
+                if hosts.contains(&h) {
+                    site_hit = Some((line.trim().to_string(), false));
+                }
+            }
+        }
+    }
+    site_hit
 }
 
 fn between<'a>(hay: &'a str, lower: &str, open: &str, close: &str) -> Option<&'a str> {
@@ -194,10 +378,10 @@ fn decode_entities(s: &str) -> String {
 /// Pull the target of a meta refresh or a plain script redirect, if any.
 fn next_from_page(lower: &str, raw: &str) -> Option<(String, &'static str)> {
     if let Some(i) = lower.find("http-equiv=\"refresh\"").or_else(|| lower.find("http-equiv='refresh'")).or_else(|| lower.find("http-equiv=refresh")) {
-        let tail = &lower[i..(i + 300).min(lower.len())];
+        let tail = &lower[i..fl(lower, i + 300)];
         if let Some(u) = tail.find("url=") {
             let s = i + u + 4;
-            let rest = &raw[s..(s + 400).min(raw.len())];
+            let rest = &raw[fl(raw, s)..fl(raw, s + 400)];
             let v: String = rest.trim_start_matches(['\'', '"']).chars().take_while(|c| !matches!(c, '"' | '\'' | '>' | ' ' | ';')).collect();
             if !v.is_empty() {
                 return Some((decode_entities(&v), "meta"));
@@ -207,7 +391,7 @@ fn next_from_page(lower: &str, raw: &str) -> Option<(String, &'static str)> {
     for pat in ["window.location.href=", "window.location.href =", "location.href=", "location.href =", "window.location=", "window.location =", "location.replace(", "window.location.replace("] {
         if let Some(i) = lower.find(pat) {
             let s = i + pat.len();
-            let rest = raw[s..(s + 400).min(raw.len())].trim_start();
+            let rest = raw[fl(raw, s)..fl(raw, s + 400)].trim_start();
             let q = rest.chars().next()?;
             if q == '"' || q == '\'' {
                 let v: String = rest[1..].chars().take_while(|c| *c != q).collect();
@@ -243,7 +427,7 @@ fn scan_page(raw: &str) -> Page {
         while let Some(i) = lower[from..].find(tag) {
             let s = from + i;
             let end = if tag == "<label" { lower[s..].find("</label>").map(|e| s + e) } else { lower[s..].find('>').map(|e| s + e) };
-            let e = end.unwrap_or(lower.len()).min(s + 400);
+            let e = fl(&lower, end.unwrap_or(lower.len()).min(s + 400));
             let piece = &lower[s..e];
             if !(piece.contains("type=\"hidden\"") || piece.contains("type='hidden'") || piece.contains("type=hidden")) {
                 fieldtext.push_str(piece);
@@ -263,7 +447,27 @@ fn scan_page(raw: &str) -> Page {
         }
     }
     let apk = lower.contains(".apk\"") || lower.contains(".apk'") || lower.contains(".apk?");
-    Page { title, content_type: None, asks, forms: lower.matches("<form").count(), apk, bytes: raw.len() }
+    let mut chat = Vec::new();
+    if lower.contains("//wa.me/") || lower.contains("api.whatsapp.com/send") || lower.contains("whatsapp://send") {
+        chat.push("WhatsApp");
+    }
+    if lower.contains("//t.me/") || lower.contains("//telegram.me/") || lower.contains("tg://resolve") {
+        chat.push("Telegram");
+    }
+    Page {
+        title,
+        content_type: None,
+        asks,
+        forms: lower.matches("<form").count(),
+        apk,
+        bytes: raw.len(),
+        chat,
+        upi_pay: lower.contains("upi://pay"),
+        res_hosts: abs_hosts(&lower, &["src=", "href="], 60),
+        form_hosts: abs_hosts(&lower, &["action="], 10),
+        text: visible_text(raw),
+        ..Default::default()
+    }
 }
 
 fn vcard(e: &Value, key: &str) -> Option<String> {
@@ -500,6 +704,39 @@ pub async fn run(input: &str, now_ms: f64) -> std::result::Result<Inspection, St
         domains.push(rdap_domain(n, now_ms).await);
     }
     let host = hosting(&final_host).await;
+    let hop_urls: Vec<String> = hops.iter().map(|h| h.url.clone()).chain(std::iter::once(start.to_string())).collect();
+    let listed = match phish_feed().await {
+        Some(feed) => on_feed(&feed, &hop_urls),
+        None => None,
+    };
+    let shortener = hop_urls.iter().find_map(|u| {
+        let h = Url::parse(u).ok()?.host_str()?.to_ascii_lowercase();
+        shortener_desk(&h).map(|d| (h, d, u.clone()))
+    });
+    let free = free_host(&final_host);
+
+    // The page's own words, read by the same rules engine as the message.
+    if let Some(p) = page.as_mut() {
+        if p.text.len() > 40 {
+            let r = xray_engine::analyze(&p.text, "");
+            p.text_score = Some(r.score);
+            p.text_family = r.family.map(|f| f.name.to_string());
+        }
+        let own = xray_engine::brand_owner(&final_host);
+        for h in &p.res_hosts {
+            if let Some(b) = xray_engine::brand_owner(h) {
+                let item = format!("{b} ({h})");
+                if own != Some(b) && !p.copies.contains(&item) {
+                    p.copies.push(item);
+                }
+            }
+        }
+        for h in &p.form_hosts {
+            if xray_engine::registrable_domain(h) != final_reg && !p.sends_to.contains(h) {
+                p.sends_to.push(h.clone());
+            }
+        }
+    }
 
     // ---------- findings ----------
     let redirects = hops.iter().filter(|h| h.how != "final" && h.how != "error").count();
@@ -509,6 +746,16 @@ pub async fn run(input: &str, now_ms: f64) -> std::result::Result<Inspection, St
         findings.push(ok(format!("It ends on {final_reg}, an official website.")));
     } else if first_reg != final_reg {
         findings.push(warn(format!("The link hides where it goes: {first_reg} sends you on to {final_reg}.")));
+    }
+    if let Some((u, exact)) = &listed {
+        if *exact {
+            findings.push(bad(format!("This exact link is on the OpenPhish public phishing list ({}).", u.chars().take(80).collect::<String>())));
+        } else {
+            findings.push(bad(format!("Another page on this site is on the OpenPhish public phishing list ({}).", u.chars().take(80).collect::<String>())));
+        }
+    }
+    if let (Some(f), false) = (free, official) {
+        findings.push(warn(format!("Built on {f}, a free website service. Anyone can put a page there in minutes; banks and government offices don't.")));
     }
     if redirects >= 3 {
         findings.push(warn(format!("Bounces through {redirects} redirects before landing. Scam links do this to dodge blocklists.")));
@@ -520,7 +767,9 @@ pub async fn run(input: &str, now_ms: f64) -> std::result::Result<Inspection, St
         match d.age_days {
             Some(a) if a < 30 => findings.push(bad(format!("{} was registered only {a} day{} ago. Scam sites are usually days or weeks old.", d.name, if a == 1 { "" } else { "s" }))),
             Some(a) if a < 180 => findings.push(warn(format!("{} is new: registered about {} months ago.", d.name, (a / 30).max(1)))),
-            Some(a) if a >= 730 => findings.push(ok(format!("{} has existed for {} years.", d.name, a / 365))),
+            Some(a) if a >= 730 && !(free.is_some() && d.name == final_reg) && shortener.as_ref().map(|(h, ..)| xray_engine::registrable_domain(h) != d.name).unwrap_or(true) => {
+                findings.push(ok(format!("{} has existed for {} years.", d.name, a / 365)))
+            }
             _ => {}
         }
         if d.found && d.owner_hidden && !official && d.age_days.map(|a| a < 365).unwrap_or(true) {
@@ -543,6 +792,30 @@ pub async fn run(input: &str, now_ms: f64) -> std::result::Result<Inspection, St
                 findings.push(bad(format!("The page asks for: {list}. Never type these into a page you reached from a message.")));
             } else {
                 findings.push(warn(format!("The page asks for: {list}.")));
+            }
+        }
+        if !official {
+            if let (Some(sc), fam) = (p.text_score, &p.text_family) {
+                let what = fam.as_ref().map(|f| format!("the {f} scam")).unwrap_or_else(|| "a scam".into());
+                if sc >= 45 {
+                    findings.push(bad(format!("The page's own words read like {what} (scored {sc}/100 by the same checks as your message).")));
+                } else if sc >= 20 {
+                    findings.push(warn(format!("The page's wording has warning signs ({sc}/100).")));
+                }
+            }
+            if !p.copies.is_empty() {
+                findings.push(bad(format!("The page pulls logos or files straight from the real {}. Copied pages do this to look genuine.", p.copies.join(", "))));
+            }
+            if !p.sends_to.is_empty() {
+                let sensitive = !p.asks.is_empty();
+                let t = format!("Its form sends what you type to a different site: {}.", p.sends_to.join(", "));
+                findings.push(if sensitive { bad(t) } else { warn(t) });
+            }
+            if p.upi_pay {
+                findings.push(bad("The page opens a UPI payment (upi://pay). If your UPI app opens, it's asking you to pay.".into()));
+            }
+            if !p.chat.is_empty() {
+                findings.push(warn(format!("The page pushes you to chat on {}. Real offices don't move you to a personal chat.", p.chat.join(" and "))));
             }
         }
         if let Some(t) = &p.title {
@@ -568,7 +841,22 @@ pub async fn run(input: &str, now_ms: f64) -> std::result::Result<Inspection, St
 
     // ---------- where to report ----------
     let mut targets = Vec::new();
+    let mut custodians = Vec::new();
+    if let Some((_, (name, kind, to), u)) = &shortener {
+        targets.push(Target { who: format!("{name} (short link service)"), kind, to: to.to_string(), why: "Can disable the short link and the account that made it.".into() });
+        custodians.push(Custodian { who: name.to_string(), holds: format!("the account that created the short link {u}: sign-up email, phone, login IP addresses and payment details") });
+    }
     for d in &domains {
+        // A shortener's or free host's registrar can't act on one bad link.
+        if shortener.as_ref().map(|(h, ..)| xray_engine::registrable_domain(h) == d.name).unwrap_or(false) || (free.is_some() && d.name == final_reg) {
+            continue;
+        }
+        if d.found {
+            custodians.push(Custodian {
+                who: d.registrar.clone().unwrap_or_else(|| "The registrar".into()),
+                holds: format!("the real registrant of {}{}: name, email, phone, payment and sign-up IP", d.name, if d.owner_hidden { " (hidden from the public)" } else { "" }),
+            });
+        }
         if let Some(m) = &d.abuse_email {
             targets.push(Target { who: format!("{} (registrar of {})", d.registrar.clone().unwrap_or_else(|| "Registrar".into()), d.name), kind: "email", to: m.clone(), why: "Can suspend the domain name.".into() });
         }
@@ -576,13 +864,22 @@ pub async fn run(input: &str, now_ms: f64) -> std::result::Result<Inspection, St
     if let Some(h) = &host {
         if h.behind_cloudflare {
             targets.push(Target { who: "Cloudflare".into(), kind: "form", to: "https://abuse.cloudflare.com/phishing".into(), why: "Fronts the site; passes reports to the real host.".into() });
+            custodians.push(Custodian { who: "Cloudflare".into(), holds: format!("the account behind {final_host} and the real server's address") });
         } else if let Some(m) = &h.abuse_email {
             targets.push(Target { who: format!("{} (web host)", h.network.clone().unwrap_or_else(|| "Hosting network".into())), kind: "email", to: m.clone(), why: "Can take the site offline.".into() });
+        }
+        if !h.behind_cloudflare {
+            if let (Some(n), Some(ip)) = (&h.network, h.ips.first()) {
+                custodians.push(Custodian { who: n.clone(), holds: format!("the customer renting {ip}: account, payment and login records") });
+            }
         }
     }
     targets.push(Target { who: "Google Safe Browsing".into(), kind: "form", to: format!("https://safebrowsing.google.com/safebrowsing/report_phish/?url={}", urlencode(&final_url)), why: "Gets the site a red warning screen in Chrome, Android and other browsers.".into() });
 
-    Ok(Inspection { input: start.to_string(), final_url, hops, page, domains, hosting: host, findings, targets, checked_at: now_ms })
+    if let Some(f) = free {
+        custodians.push(Custodian { who: f.to_string(), holds: format!("the account that published {final_host}") });
+    }
+    Ok(Inspection { input: start.to_string(), final_url, hops, page, domains, hosting: host, findings, targets, custodians, listed: listed.map(|(u, _)| u), checked_at: now_ms })
 }
 
 pub fn urlencode(s: &str) -> String {
@@ -636,6 +933,31 @@ mod tests {
         let rg = all.iter().find(|e| roles(e).contains(&"registrant".to_string())).unwrap();
         assert!(is_hidden(&vcard(rg, "fn").unwrap()));
         assert_eq!(vcard(rg, "adr").as_deref(), Some("IN"));
+    }
+
+    #[test]
+    fn page_signals() {
+        let raw = "<html><title>Reward</title><style>.x{}</style><body><img src=\"https://www.sbi.co.in/logo.png\"><h1>Dear customer your SBI account will be blocked today, update KYC immediately</h1>\
+            <form action=\"https://collect.evil.example/p\"><input name=otp></form><a href=\"https://wa.me/919800000000\">chat</a><a href=\"upi://pay?pa=x@ybl\">pay</a><script>var a='<b>'</script></body></html>";
+        let p = scan_page(raw);
+        assert!(p.res_hosts.contains(&"www.sbi.co.in".to_string()), "{:?}", p.res_hosts);
+        assert_eq!(p.form_hosts, vec!["collect.evil.example".to_string()]);
+        assert_eq!(p.chat, vec!["WhatsApp"]);
+        assert!(p.upi_pay);
+        assert!(p.text.contains("account will be blocked today") && !p.text.contains("var a"), "{}", p.text);
+        assert!(xray_engine::analyze(&p.text, "").score >= 20, "{}", xray_engine::analyze(&p.text, "").score);
+        // multi-byte text near a cut point must not panic
+        scan_page(&format!("<input name=\"{}\">", "₹".repeat(300)));
+    }
+
+    #[test]
+    fn feed_match() {
+        let feed = "https://evil.example/login\nhttps://sites.google.com/view/x\n";
+        assert_eq!(on_feed(feed, &["https://evil.example/login/".into()]), Some(("https://evil.example/login".into(), true)));
+        assert_eq!(on_feed(feed, &["https://evil.example/other".into()]).map(|x| x.1), Some(false));
+        assert_eq!(on_feed(feed, &["https://sites.google.com/view/mine".into()]), None);
+        assert_eq!(shortener_desk("bit.ly").map(|d| d.0), Some("Bitly"));
+        assert_eq!(free_host("abc.netlify.app"), Some("netlify.app"));
     }
 
     #[test]

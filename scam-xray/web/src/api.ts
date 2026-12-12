@@ -43,10 +43,15 @@ export interface Domain {
 }
 export interface Hosting { ips: string[]; network: string | null; range: string | null; country: string | null; abuse_email: string | null; behind_cloudflare: boolean }
 export interface Target { who: string; kind: 'email' | 'form'; to: string; why: string }
+export interface Custodian { who: string; holds: string }
 export interface Inspection {
   input: string; final_url: string; hops: Hop[];
-  page: { title: string | null; content_type: string | null; asks: string[]; forms: number; apk: boolean; bytes: number } | null;
-  domains: Domain[]; hosting: Hosting | null; findings: { level: 'bad' | 'warn' | 'ok'; text: string }[]; targets: Target[]; checked_at: number;
+  page: {
+    title: string | null; content_type: string | null; asks: string[]; forms: number; apk: boolean; bytes: number;
+    copies: string[]; sends_to: string[]; chat: string[]; upi_pay: boolean; text_score: number | null; text_family: string | null;
+  } | null;
+  domains: Domain[]; hosting: Hosting | null; findings: { level: 'bad' | 'warn' | 'ok'; text: string }[]; targets: Target[];
+  custodians: Custodian[]; listed: string | null; checked_at: number;
 }
 
 export const inspect = (url: string) => getJson<Inspection>(`/api/inspect?url=${encodeURIComponent(url)}`);
