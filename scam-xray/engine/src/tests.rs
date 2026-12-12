@@ -91,3 +91,14 @@ fn plain_message_clear() {
     assert!(r.family.is_none());
 }
 
+
+#[test]
+fn link_notes_api() {
+    let (reg, notes) = link_notes("https://secure.sbi-kyc.xyz/a?b=1").unwrap();
+    assert_eq!(reg, "sbi-kyc.xyz");
+    assert!(notes.iter().any(|n| n.level == "bad"));
+    let (reg, notes) = link_notes("https://www.onlinesbi.sbi/").unwrap();
+    assert_eq!(reg, "onlinesbi.sbi");
+    assert!(notes.iter().all(|n| n.level == "ok"), "{notes:?}");
+    assert_eq!(host_of("HTTP://user@Example.COM:8080/x"), "example.com");
+}

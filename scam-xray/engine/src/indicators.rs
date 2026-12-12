@@ -216,7 +216,7 @@ fn mask_middle(s: &str, keep_l: usize, keep_r: usize) -> String {
     out
 }
 
-fn check_link(raw: &str, span: (usize, usize)) -> Option<Indicator> {
+pub fn check_link(raw: &str, span: (usize, usize)) -> Option<Indicator> {
     let lower = raw.to_ascii_lowercase();
     let (no_scheme, insecure) = if let Some(r) = lower.strip_prefix("https://") {
         (r.to_string(), false)

@@ -401,3 +401,21 @@ mod wasm {
 
 #[cfg(test)]
 mod tests;
+
+/// Checks one web address on its own (used by the Worker's link investigation).
+/// Returns the notes the engine would show for it, or None if it isn't a link.
+pub fn link_notes(url: &str) -> Option<(String, Vec<Note>)> {
+    indicators::check_link(url, (0, url.len())).map(|i| (indicators::registrable(&host_of(url)), i.notes))
+}
+
+/// Host part of a URL, lowercased, without credentials or port.
+pub fn host_of(url: &str) -> String {
+    let l = url.trim().to_ascii_lowercase();
+    let rest = l.split_once("://").map(|(_, r)| r).unwrap_or(&l);
+    let hp = rest.split(['/', '?', '#']).next().unwrap_or("");
+    hp.rsplit('@').next().unwrap_or("").split(':').next().unwrap_or("").trim_end_matches('.').to_string()
+}
+
+pub fn registrable_domain(host: &str) -> String {
+    indicators::registrable(host)
+}

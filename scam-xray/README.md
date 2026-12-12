@@ -15,11 +15,29 @@ The check runs **on your phone**. The scam engine is Rust compiled to WebAssembl
 
 Every finding carries a plain reason ("You never enter a UPI PIN to receive money"), and each family ends with the one fact that breaks it.
 
+## Investigate a link
+
+Tap **Investigate link** on any link card and the Worker looks it up for you, so you never open it yourself. Only the link is sent.
+
+- **Where it leads:** follows every redirect (HTTP, meta refresh and simple JavaScript redirects, up to 8 hops) to the final page.
+- **Who registered it:** RDAP lookup for each domain on the way: registration date and age, expiry, registrar, owner or "hidden by a privacy service", owner country, registrar abuse email and phone, name servers.
+- **Where it's hosted:** IP, network name, address range and the host's abuse contact; flags sites hidden behind Cloudflare.
+- **What the page asks for:** page title and the visible form fields (password, OTP, card, PIN, Aadhaar...), and APK downloads. Hidden inputs and script text are ignored.
+- **Plain findings:** a days-old domain, a hidden owner on a young domain, a bank name on a site that isn't the bank's, an APK, a password box on a lookalike.
+
+Private addresses, localhost and odd ports are refused. Results are cached for an hour.
+
+## Report it
+
+- **One click:** prefilled emails to the registrar's and host's abuse desks (evidence and dates included), the Cloudflare abuse form when the site hides behind Cloudflare, and Google Safe Browsing so browsers show a red warning.
+- **Complaint pack:** everything the government forms ask for (fraud type, medium, date, number, country, links, UPI IDs, why it's fraud, who owns the link, the message text) in one block to copy or save as a file.
+- **Government portals:** links to Chakshu (sancharsaathi.gov.in/sfc, when no money was lost) and cybercrime.gov.in (after calling 1930, when money was lost). Both need you to log in with your own mobile number and OTP, so the app can't file for you; you paste the pack and attach a screenshot.
+
 ## Layout
 
 ```
 engine/   Rust rules engine (crate xray-engine). Builds as WASM for the browser and as a library for the Worker.
-api/      Rust Cloudflare Worker + D1: the public report wall (lookup, report, feed, stats). Serves web/dist too.
+api/      Rust Cloudflare Worker + D1: the public report wall (lookup, report, feed, stats) and link investigation. Serves web/dist too.
 web/      Vite + TypeScript app. Installable (PWA), works offline, accepts text shared from other apps on Android.
 ```
 
@@ -61,8 +79,9 @@ cd ../web && npm run build && cd ../api && npx wrangler deploy
 | POST | `/api/report` | `{ items: [{kind, h, masked}], family?, channel }`. Validates hashes, masks and family ids; 15 reports per reporter per day; cross-site writes refused. |
 | GET | `/api/feed` | Latest reports, masked. |
 | GET | `/api/stats` | Reports in the last 30 days by family. |
+| GET | `/api/inspect?url=<link>` | Redirect chain, RDAP owner and abuse contacts per domain, hosting, page fields, findings and report targets. 40 per reporter per day; cached 1 hour. |
 
-No message text is stored. Reporter IPs are kept only as salted hashes for the rate limit.
+No message text is stored. Investigated links are not stored either (only a salted reporter hash and time, for the rate limit). Reporter IPs are kept only as salted hashes for the rate limit.
 
 ## Limits
 

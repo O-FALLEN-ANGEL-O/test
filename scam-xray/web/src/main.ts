@@ -1,7 +1,7 @@
 import './style.css';
 import { analyze, families, loadEngine, type Family, type Indicator, type Report } from './engine';
 import { EXAMPLES } from './examples';
-import { feed, fingerprint, lookup, sendReport, stats, type LookupRow } from './api';
+import { feed, fingerprint, inspect, lookup, sendReport, stats, type Inspection, type LookupRow } from './api';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -10,7 +10,8 @@ const msg = $<HTMLTextAreaElement>('msg');
 const from = $<HTMLInputElement>('from');
 const film = $('film');
 
-let current: { report: Report; text: string; channel: string; example: boolean } | null = null;
+let current: { report: Report; text: string; channel: string; example: boolean; from: string } | null = null;
+const inspections = new Map<string, Inspection>();
 let channel = 'sms';
 let famIndex = new Map<string, Family>();
 
@@ -157,6 +158,10 @@ function renderReport(r: Report, num: Map<string, number>, text: string) {
         .map(
           (i, k) => `<div class="ind-card"><div class="ind-top"><span><span class="ind-kind">${KIND[i.kind]}</span><span class="ind-val">${esc(i.value)}</span></span><span class="crowd-badge" id="cb-${k}">${reportable(i) ? 'Checking wall…' : 'Official'}</span></div>${
             i.notes.length ? `<ul class="notes">${i.notes.map((n) => `<li class="${n.level}">${esc(n.text)}</li>`).join('')}</ul>` : ''
+          }${
+            i.kind === 'link'
+              ? `<div class="insp-bar"><button type="button" class="ghost small" data-inspect="${k}">Investigate link</button><span class="fine">Our server visits the link for you and looks up who owns it. Only the link is sent.</span></div><div class="insp" id="insp-${k}" hidden></div>`
+              : ''
           }</div>`,
         )
         .join('')}</div>`
@@ -270,6 +275,198 @@ $('report-btn').addEventListener('click', () => {
   });
 });
 
+// ---------------- link investigation ----------------
+
+const fmtDate = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : 'Unknown');
+const age = (d: number | null) => (d == null ? '' : d < 1 ? ' (today)' : d < 60 ? ` (${d} day${d === 1 ? '' : 's'} ago)` : d < 730 ? ` (${Math.round(d / 30)} months ago)` : ` (${Math.floor(d / 365)} years ago)`);
+const HOW: Record<string, string> = { http: 'redirects', meta: 'page forwards', script: 'script forwards', final: 'lands here', error: 'no answer' };
+
+function kv(rows: [string, string | null | undefined][]) {
+  return `<dl class="kv">${rows.filter(([, v]) => v).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v!)}</dd>`).join('')}</dl>`;
+}
+
+function mailBody(x: Inspection) {
+  const c = current;
+  const d = x.domains[x.domains.length - 1];
+  return [
+    'Hello,',
+    '',
+    'I am reporting a phishing / scam website sent to me in India.',
+    '',
+    `Link in the message: ${x.input}`,
+    `Where it leads: ${x.final_url}`,
+    x.hops.length > 1 ? `Redirect chain: ${x.hops.map((h) => `${h.url} (${h.status || 'no answer'})`).join(' -> ')}` : '',
+    d?.registered ? `Domain ${d.name} registered: ${fmtDate(d.registered)}` : '',
+    x.hosting?.ips.length ? `Hosted at: ${x.hosting.ips.join(', ')}${x.hosting.network ? ` (${x.hosting.network})` : ''}` : '',
+    '',
+    'Why it is fraudulent:',
+    ...x.findings.filter((f) => f.level !== 'ok').map((f) => `- ${f.text}`),
+    ...(c?.report.family ? [`- Matches the "${c.report.family.name}" scam pattern.`] : []),
+    '',
+    c ? `Received by ${c.channel} on ${new Date().toLocaleDateString('en-IN')}. Message text:\n${c.text}` : '',
+    '',
+    'Please suspend this domain / take down this content.',
+  ]
+    .filter((l, i, a) => l !== '' || a[i - 1] !== '')
+    .join('\n');
+}
+
+function renderInspection(k: number, x: Inspection) {
+  const el = $(`insp-${k}`);
+  const hops = x.hops
+    .map((h, i) => `<li class="${h.how}"><span class="code">${h.status || '—'}</span><span class="hop-url">${esc(h.url)}</span><span class="fine">${esc(h.note ?? HOW[h.how] ?? '')}${i === 0 ? ' · start' : ''}</span></li>`)
+    .join('');
+  const doms = x.domains
+    .map((d) =>
+      `<div class="dom"><h5>${esc(d.name)}</h5>${
+        d.found
+          ? kv([
+              ['Registered', fmtDate(d.registered) + age(d.age_days)],
+              ['Expires', d.expires ? fmtDate(d.expires) : null],
+              ['Registrar', d.registrar],
+              ['Owner', d.owner ?? 'Hidden by a privacy service'],
+              ['Owner country', d.owner_country],
+              ['Abuse contact', [d.abuse_email, d.abuse_phone].filter(Boolean).join(' · ') || null],
+              ['Name servers', d.nameservers.join(', ') || null],
+            ])
+          : '<p class="fine">No public registration record found.</p>'
+      }</div>`,
+    )
+    .join('');
+  const h = x.hosting;
+  const host = h
+    ? kv([
+        ['IP address', h.ips.join(', ')],
+        ['Network', h.network],
+        ['Range', h.range],
+        ['Country', h.country],
+        ['Abuse contact', h.abuse_email],
+        ['Note', h.behind_cloudflare ? 'Behind Cloudflare; the real server is hidden.' : null],
+      ])
+    : '<p class="fine">Could not find where it is hosted.</p>';
+  const p = x.page;
+  const page = p
+    ? kv([
+        ['Title', p.title],
+        ['Type', p.apk ? 'Android app download (APK)' : p.content_type],
+        ['Asks for', p.asks.join(', ') || 'Nothing sensitive found'],
+      ])
+    : '<p class="fine">The page could not be read.</p>';
+  const subj = encodeURIComponent(`Phishing / scam site report: ${x.domains[x.domains.length - 1]?.name ?? x.final_url}`);
+  const body = encodeURIComponent(mailBody(x));
+  const targets = x.targets
+    .map((t) =>
+      t.kind === 'email'
+        ? `<li><a class="ghost small btn" href="mailto:${esc(t.to)}?subject=${subj}&body=${body}">Email report</a><span><b>${esc(t.who)}</b> · ${esc(t.to)}<br><span class="fine">${esc(t.why)}</span></span></li>`
+        : `<li><a class="ghost small btn" href="${esc(t.to)}" target="_blank" rel="noopener">Open form</a><span><b>${esc(t.who)}</b><br><span class="fine">${esc(t.why)}${t.who.startsWith('Google') ? ' If the address is not filled in, paste: ' + esc(x.final_url) : ''}</span></span></li>`,
+    )
+    .join('');
+  el.innerHTML = `
+    <div class="insp-grid">
+      <section><h4>Where it leads</h4><ol class="hops">${hops}</ol></section>
+      <section><h4>What it says</h4><ul class="notes">${x.findings.map((f) => `<li class="${f.level}">${esc(f.text)}</li>`).join('') || '<li class="ok">Nothing alarming found.</li>'}</ul></section>
+      <section><h4>Who registered it</h4>${doms}</section>
+      <section><h4>Where it's hosted</h4>${host}<h4>The page</h4>${page}</section>
+    </div>
+    <section class="targets"><h4>Report this link</h4><p class="fine">Each button opens your email app or the official form with the evidence filled in. You check it and press send.</p><ul>${targets}</ul></section>
+    <p class="fine">Checked ${new Date(x.checked_at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}. Scam sites sometimes show checkers a harmless page, so a clean result isn't proof of safety.</p>`;
+  el.hidden = false;
+}
+
+$('inds').addEventListener('click', async (e) => {
+  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-inspect]');
+  if (!btn || !current) return;
+  const k = Number(btn.dataset.inspect);
+  const ind = current.report.indicators[k];
+  const el = $(`insp-${k}`);
+  const url = /^https?:\/\//i.test(ind.value) ? ind.value : `http://${ind.value}`;
+  btn.disabled = true;
+  btn.textContent = 'Investigating…';
+  el.hidden = false;
+  el.innerHTML = '<p class="fine">Following the link and looking up its owner. This takes up to half a minute.</p>';
+  try {
+    const x = await inspect(url);
+    inspections.set(ind.value, x);
+    renderInspection(k, x);
+    renderPack();
+    btn.textContent = 'Investigated';
+  } catch (err) {
+    const m = (err as Error).message;
+    el.innerHTML = `<p class="fine">${esc(m === 'offline' || m.includes('abort') || m.includes('fetch') ? "Couldn't reach the link checker. It needs the online version of Scam X-ray." : m)}</p>`;
+    btn.disabled = false;
+    btn.textContent = 'Try again';
+  }
+});
+
+// ---------------- complaint pack ----------------
+
+function packText() {
+  const c = current;
+  if (!c) return '';
+  const r = c.report;
+  const by = (k: string) => r.indicators.filter((i) => i.kind === k);
+  const foreign = r.indicators.find((i) => i.kind === 'phone' && i.notes.some((n) => n.text.startsWith('A foreign number')));
+  const country = foreign?.notes[0]?.text.match(/\(([^)]+)\)/)?.[1];
+  const lines: string[] = [
+    'SUSPECTED FRAUD COMMUNICATION',
+    '',
+    `Fraud type: ${r.family ? r.family.name : 'Suspected scam (pattern not named)'}`,
+    `Medium: ${({ sms: 'SMS', whatsapp: 'WhatsApp', call: 'Phone call', email: 'Email' } as Record<string, string>)[c.channel] ?? c.channel}`,
+    `Received on: ${new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })} (change this if you got it earlier)`,
+    c.from ? `Sender / suspected number: ${c.from}` : 'Sender / suspected number: (add it here)',
+    country ? `Country of the number: ${country}` : '',
+    by('phone').length ? `Phone numbers in the message: ${by('phone').map((i) => i.value).join(', ')}` : '',
+    by('link').length ? `Links in the message: ${by('link').map((i) => i.value).join(', ')}` : '',
+    by('upi').length ? `UPI IDs in the message: ${by('upi').map((i) => i.value).join(', ')}` : '',
+    by('email').length ? `Email addresses in the message: ${by('email').map((i) => i.value).join(', ')}` : '',
+    '',
+    'Why this is fraud:',
+    ...r.flags.map((f) => `- ${f.title}${f.quotes.length ? `: "${f.quotes.slice(0, 2).join('", "')}"` : ''}`),
+    r.family ? `- ${r.family.truth}` : '',
+  ];
+  for (const [link, x] of inspections) {
+    if (!by('link').some((i) => i.value === link)) continue;
+    const d = x.domains[x.domains.length - 1];
+    lines.push('', `Link details for ${link}:`, `- Leads to: ${x.final_url}`);
+    if (d?.registered) lines.push(`- Domain ${d.name} registered ${fmtDate(d.registered)}${age(d.age_days)} via ${d.registrar ?? 'unknown registrar'}`);
+    if (x.hosting?.ips.length) lines.push(`- Hosted at ${x.hosting.ips[0]}${x.hosting.network ? ` (${x.hosting.network}${x.hosting.country ? ', ' + x.hosting.country : ''})` : ''}`);
+    for (const f of x.findings.filter((f) => f.level === 'bad')) lines.push(`- ${f.text}`);
+  }
+  lines.push('', 'Message text:', c.text, '', 'Money lost: none (change this if you paid anything; then call 1930 first)');
+  return lines.filter((l, i, a) => l !== '' || a[i - 1] !== '').join('\n');
+}
+
+function renderPack() {
+  const box = $<HTMLTextAreaElement>('pack-text');
+  box.value = packText();
+  const r = current?.report;
+  $('pack').hidden = !r || r.verdict === 'clear';
+}
+
+$('pack-copy').addEventListener('click', async () => {
+  const box = $<HTMLTextAreaElement>('pack-text');
+  try {
+    await navigator.clipboard.writeText(box.value);
+    $('pack-status').textContent = 'Copied. Paste it into the form.';
+  } catch {
+    box.select();
+    $('pack-status').textContent = 'Selected. Press copy on your keyboard or long-press to copy.';
+  }
+});
+
+$('pack-save').addEventListener('click', () => {
+  const blob = new Blob([$<HTMLTextAreaElement>('pack-text').value], { type: 'text/plain' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  const t = new Date();
+  a.download = `scam-report-${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}.txt`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  $('pack-status').textContent = 'Saved as a text file.';
+});
+
 // ---------------- wall ----------------
 
 function ago(ms: number) {
@@ -317,12 +514,13 @@ function renderTricks(list: Family[]) {
 
 function run(text: string, sender: string, example = false) {
   const report = analyze(text, sender);
-  current = { report, text, channel, example };
+  current = { report, text, channel, example, from: sender };
   const num = renderFilm(text, report, example);
   renderVerdict(report);
   renderPlay(report);
   renderReport(report, num, text);
   renderSteps(report);
+  renderPack();
   checkCrowd(report);
 }
 

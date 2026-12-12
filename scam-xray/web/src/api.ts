@@ -13,7 +13,7 @@ export async function fingerprint(i: Pick<Indicator, 'kind' | 'key'>): Promise<s
 
 async function getJson<T>(url: string, init?: RequestInit): Promise<T> {
   const ctl = new AbortController();
-  const t = setTimeout(() => ctl.abort(), 8000);
+  const t = setTimeout(() => ctl.abort(), url.startsWith('/api/inspect') ? 45000 : 8000);
   try {
     const r = await fetch(url, { cache: 'no-cache', ...init, signal: ctl.signal, headers: { 'Content-Type': 'application/json', ...(init?.headers || {}) } });
     const type = r.headers.get('content-type') || '';
@@ -34,3 +34,19 @@ export const sendReport = (items: { kind: string; h: string; masked: string }[],
 
 export const feed = () => getJson<{ items: FeedRow[] }>('/api/feed').then((r) => r.items);
 export const stats = () => getJson<Stats>('/api/stats');
+
+export interface Hop { url: string; status: number; how: 'http' | 'meta' | 'script' | 'final' | 'error'; note: string | null }
+export interface Domain {
+  name: string; registered: string | null; age_days: number | null; expires: string | null; updated: string | null;
+  registrar: string | null; registrar_url: string | null; abuse_email: string | null; abuse_phone: string | null;
+  owner: string | null; owner_country: string | null; owner_hidden: boolean; nameservers: string[]; status: string[]; found: boolean;
+}
+export interface Hosting { ips: string[]; network: string | null; range: string | null; country: string | null; abuse_email: string | null; behind_cloudflare: boolean }
+export interface Target { who: string; kind: 'email' | 'form'; to: string; why: string }
+export interface Inspection {
+  input: string; final_url: string; hops: Hop[];
+  page: { title: string | null; content_type: string | null; asks: string[]; forms: number; apk: boolean; bytes: number } | null;
+  domains: Domain[]; hosting: Hosting | null; findings: { level: 'bad' | 'warn' | 'ok'; text: string }[]; targets: Target[]; checked_at: number;
+}
+
+export const inspect = (url: string) => getJson<Inspection>(`/api/inspect?url=${encodeURIComponent(url)}`);

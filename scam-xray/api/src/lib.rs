@@ -5,12 +5,15 @@
 //!   POST /api/report                 { items: [{kind, h, masked}], family?, channel }
 //!   GET  /api/feed                   latest reports, masked
 //!   GET  /api/stats                  reports in the last 30 days, by scam family
+//!   GET  /api/inspect?url=<link>     follows one link and looks up its domain and host (see inspect.rs)
 //!
 //! Privacy: the message itself never reaches this Worker. The browser runs the
 //! engine locally and sends only SHA-256 fingerprints of numbers, links and UPI
 //! IDs plus a masked label. Reporter IPs are kept only as salted hashes.
 //!
 //! Secret (wrangler secret put): IP_SALT.
+
+mod inspect;
 
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -24,6 +27,7 @@ const MAX_ITEMS: usize = 8;
 const MAX_LOOKUP: usize = 20;
 const REPORTS_PER_DAY: f64 = 15.0;
 const DAY_MS: f64 = 86_400_000.0;
+const INSPECTIONS_PER_DAY: f64 = 40.0;
 
 fn now_ms() -> f64 {
     Date::now().as_millis() as f64
@@ -242,6 +246,55 @@ async fn stats(_req: Request, ctx: RouteContext<()>) -> Result<Response> {
     Ok(resp)
 }
 
+async fn inspect_link(req: Request, ctx: RouteContext<()>) -> Result<Response> {
+    let url = req.url()?;
+    let target = url.query_pairs().find(|(k, _)| k == "url").map(|(_, v)| v.to_string()).unwrap_or_default();
+    let target = target.trim();
+    if target.is_empty() || target.len() > 2048 {
+        return json_error("Give one link to check", 400);
+    }
+    let target = if target.contains("://") { target.to_string() } else { format!("http://{target}") };
+
+    // Same link checked recently? Serve the saved answer for an hour.
+    let digest = Sha256::digest(target.as_bytes());
+    let key = format!("https://cache.scam-xray.internal/inspect/{}", digest.iter().map(|b| format!("{b:02x}")).collect::<String>());
+    let cache = Cache::default();
+    if let Ok(Some(mut hit)) = cache.get(key.as_str(), false).await {
+        // Cached responses have locked headers; copy the body into a fresh one.
+        let mut fresh = Response::ok(hit.text().await?)?;
+        fresh.headers_mut().set("Content-Type", "application/json")?;
+        fresh.headers_mut().set("Cache-Control", "public, max-age=3600")?;
+        return Ok(fresh);
+    }
+
+    let Some(reporter) = reporter_hash(&req, &ctx.env) else {
+        return json_error("Link checks are not set up on this server yet", 503);
+    };
+    let d = db(&ctx.env)?;
+    let now = now_ms();
+    let recent: Option<f64> = d
+        .prepare("SELECT COUNT(*) AS n FROM inspections WHERE reporter = ?1 AND created_at > ?2")
+        .bind(&[s(&reporter), n(now - DAY_MS)])?
+        .first(Some("n"))
+        .await?;
+    if recent.unwrap_or(0.0) >= INSPECTIONS_PER_DAY {
+        return json_error("You've reached today's limit for link checks. Try again tomorrow.", 429);
+    }
+    d.prepare("INSERT INTO inspections (reporter, created_at) VALUES (?1, ?2)").bind(&[s(&reporter), n(now)])?.run().await?;
+
+    match inspect::run(&target, now).await {
+        Ok(result) => {
+            let mut resp = Response::from_json(&result)?;
+            resp.headers_mut().set("Cache-Control", "public, max-age=3600")?;
+            if let Ok(copy) = resp.cloned() {
+                let _ = cache.put(key.as_str(), copy).await;
+            }
+            Ok(resp)
+        }
+        Err(msg) => json_error(&msg, 400),
+    }
+}
+
 #[event(fetch)]
 async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
     // The site and the API share an origin; reject cross-site writes.
@@ -258,6 +311,7 @@ async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
         .post_async("/api/report", report)
         .get_async("/api/feed", feed)
         .get_async("/api/stats", stats)
+        .get_async("/api/inspect", inspect_link)
         .or_else_any_method_async("/api/*path", |_, _| async { json_error("Not found", 404) })
         .run(req, env)
         .await;
