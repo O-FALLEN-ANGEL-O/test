@@ -257,7 +257,7 @@ async fn inspect_link(req: Request, ctx: RouteContext<()>) -> Result<Response> {
 
     // Same link checked recently? Serve the saved answer for an hour.
     let digest = Sha256::digest(target.as_bytes());
-    let key = format!("https://cache.scam-xray.internal/inspect/v2/{}", digest.iter().map(|b| format!("{b:02x}")).collect::<String>());
+    let key = format!("https://cache.scam-xray.internal/inspect/v3/{}", digest.iter().map(|b| format!("{b:02x}")).collect::<String>());
     let cache = Cache::default();
     if let Ok(Some(mut hit)) = cache.get(key.as_str(), false).await {
         // Cached responses have locked headers; copy the body into a fresh one.

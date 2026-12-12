@@ -62,6 +62,8 @@ pub struct Page {
     pub chat: Vec<&'static str>,
     /// The page opens a UPI payment (upi://pay).
     pub upi_pay: bool,
+    /// The site answered with a bot test (e.g. Cloudflare "Just a moment...") instead of the page.
+    pub challenge: bool,
     /// The scam engine's score and pattern for the page's own visible words.
     pub text_score: Option<u32>,
     pub text_family: Option<String>,
@@ -463,6 +465,7 @@ fn scan_page(raw: &str) -> Page {
         bytes: raw.len(),
         chat,
         upi_pay: lower.contains("upi://pay"),
+        challenge: lower.contains("challenge-platform") || lower.contains("cf-chl") || lower.contains("<title>just a moment"),
         res_hosts: abs_hosts(&lower, &["src=", "href="], 60),
         form_hosts: abs_hosts(&lower, &["action="], 10),
         text: visible_text(raw),
@@ -714,6 +717,9 @@ pub async fn run(input: &str, now_ms: f64) -> std::result::Result<Inspection, St
         shortener_desk(&h).map(|d| (h, d, u.clone()))
     });
     let free = free_host(&final_host);
+    // Stopped on the shortener itself: its own CDN is not the scammer's host.
+    let stuck_on_short = shortener.as_ref().map(|(h, ..)| *h == final_host).unwrap_or(false);
+    let challenged = page.as_ref().map(|p| p.challenge).unwrap_or(false);
 
     // The page's own words, read by the same rules engine as the message.
     if let Some(p) = page.as_mut() {
@@ -833,7 +839,14 @@ pub async fn run(input: &str, now_ms: f64) -> std::result::Result<Inspection, St
     if hops.last().map(|h| h.how == "error").unwrap_or(false) {
         findings.push(warn("The site didn't answer. It may already be taken down, or it may hide from checkers. The details below still help a report.".into()));
     }
-    if let Some(h) = &host {
+    if challenged {
+        findings.push(warn(if stuck_on_short {
+            "The short-link service shows checkers a bot test, so where it leads can't be seen from our server. Don't open it to find out: report it and the service will look at the real target.".to_string()
+        } else {
+            "The site shows checkers a bot test instead of the page, so its content couldn't be read. Scam sites often hide this way.".to_string()
+        }));
+    }
+    if let Some(h) = host.as_ref().filter(|_| !stuck_on_short) {
         if h.behind_cloudflare {
             findings.push(warn("Hidden behind Cloudflare, so the real server isn't visible. Cloudflare takes abuse reports for sites it fronts.".into()));
         }
@@ -861,7 +874,7 @@ pub async fn run(input: &str, now_ms: f64) -> std::result::Result<Inspection, St
             targets.push(Target { who: format!("{} (registrar of {})", d.registrar.clone().unwrap_or_else(|| "Registrar".into()), d.name), kind: "email", to: m.clone(), why: "Can suspend the domain name.".into() });
         }
     }
-    if let Some(h) = &host {
+    if let Some(h) = host.as_ref().filter(|_| !stuck_on_short) {
         if h.behind_cloudflare {
             targets.push(Target { who: "Cloudflare".into(), kind: "form", to: "https://abuse.cloudflare.com/phishing".into(), why: "Fronts the site; passes reports to the real host.".into() });
             custodians.push(Custodian { who: "Cloudflare".into(), holds: format!("the account behind {final_host} and the real server's address") });

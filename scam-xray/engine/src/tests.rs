@@ -109,3 +109,18 @@ fn brand_owner_api() {
     assert_eq!(crate::brand_owner("sbi.co.in.evil.xyz"), None);
     assert_eq!(crate::brand_owner("fonts.googleapis.com"), None);
 }
+
+#[test]
+fn challan_red_light_with_carrier_label() {
+    let r = analyze("Airtel Warning: SPAM | Traffic Notice: your Vehicle KA19HD8405 has been fined INR 2,000 for jumping a red light View: https://t.ly/next-generationxtf", "");
+    assert_eq!(fam(&r), "challan", "{r:#?}");
+    assert!(r.score >= 70, "{}", r.score);
+    assert!(r.flags.iter().any(|f| f.id == "carrier_spam"));
+    assert!(!r.flags.iter().any(|f| f.id == "as_brand"), "the network's label is not a disguise: {r:#?}");
+}
+
+#[test]
+fn real_challan_notice_without_link_stays_low() {
+    let r = analyze("Your vehicle KA01AB1234 has a pending challan. Check and pay only at echallan.parivahan.gov.in", "");
+    assert_ne!(r.verdict, "scam", "{r:#?}");
+}

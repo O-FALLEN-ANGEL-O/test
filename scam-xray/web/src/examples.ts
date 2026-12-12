@@ -53,6 +53,13 @@ export const EXAMPLES: Example[] = [
     text: 'IndiaPost: Your package is held at the warehouse due to an incomplete address. Update within 24 hours or it will be returned: https://indiapost.gov-in.top/track',
   },
   {
+    id: 'challan',
+    label: 'Red-light challan',
+    text: 'Airtel Warning: SPAM | Traffic Notice: your Vehicle KA01MX4417 has been fined INR 2,000 for jumping a red light View: https://t.ly/challan-view8x',
+    from: '+91 81239 40562',
+    channel: 'sms',
+  },
+  {
     id: 'otp',
     label: 'Real OTP SMS',
     from: 'AX-HDFCBK-T',

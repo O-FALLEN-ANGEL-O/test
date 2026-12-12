@@ -38,7 +38,8 @@ pub const RULES: &[Rule] = &[
             "customs", "narcotics", "ncb", "enforcement directorate", "mumbai police", "delhi police",
             "crime branch", "court", "uidai", "aadhaar", "aadhar", "pan card", "epfo", "electricity board",
             "electricity department", "electricity office", "electricity officer", "bescom", "mescom", "hescom", "gescom", "msedcl", "tneb", "tangedco",
-            "bses", "rto", "parivahan", "e-challan", "echallan", "traffic police", "fastag", "dot ", "department of telecom",
+            "bses", "rto", "parivahan", "e-challan", "echallan", "traffic police", "traffic notice", "traffic department",
+            "transport department", "mparivahan", "vahan", "fastag", "dot ", "department of telecom",
             "government of india", "govt of india", "ministry",
         ],
     },
@@ -104,6 +105,19 @@ pub const RULES: &[Rule] = &[
             "congratulations", "congrats", "you have won", "you won", "winner", "lottery", "lucky draw",
             "lucky winner", "jackpot", "prize", "cash prize", "kbc", "gift voucher", "free gift",
             "reward points", "reward point", "redeem", "cashback of", "inaam", "lottery lagi",
+        ],
+    },
+    Rule {
+        id: "bait_fine",
+        stage: Stage::Hook,
+        weight: 22,
+        title: "Says you owe a traffic fine",
+        why: "Real fines show up on echallan.parivahan.gov.in under your vehicle number. A text with a link to 'view' or 'pay' a fine is the fake e-challan trick.",
+        phrases: &[
+            "has been fined", "been fined", "fined inr", "fined rs", "fined ₹", "fine of", "penalty of", "pending challan",
+            "unpaid challan", "challan pending", "challan issued", "challan has been", "unpaid fine", "pending fine",
+            "red light", "signal jump", "jumping a red", "jumped a red", "over speeding", "overspeeding", "over-speeding",
+            "without helmet", "no helmet", "without seat belt", "traffic violation", "traffic offence", "traffic offense",
         ],
     },
     Rule {
@@ -235,10 +249,11 @@ pub const RULES: &[Rule] = &[
         stage: Stage::Ask,
         weight: 6,
         title: "Pushes you to tap a link",
-        why: "The link is the trap. Open the bank's own app instead.",
+        why: "The link is the trap. Type the real website yourself, or open the official app, instead.",
         phrases: &[
             "click", "click here", "tap here", "click the link", "click on the link", "visit", "open the link",
-            "click below", "link below", "follow the link",
+            "click below", "link below", "follow the link", "view:", "view here", "view details", "view challan",
+            "check here", "pay here", "pay online", "details:",
         ],
     },
     Rule {
@@ -275,7 +290,16 @@ pub const POWER: &[&str] = &[
     "eb bill", "electricity bill", "electricity connection",
 ];
 
-pub const CHALLAN: &[&str] = &["challan", "traffic fine", "traffic violation", "parivahan", "rto", "e-challan", "echallan"];
+pub const CHALLAN: &[&str] = &[
+    "challan", "traffic fine", "traffic violation", "parivahan", "rto", "e-challan", "echallan", "traffic notice",
+    "red light", "your vehicle", "been fined", "overspeeding", "over speeding",
+];
+
+/// Spam labels that Indian networks put in front of messages from reported senders.
+pub const CARRIER_SPAM: &[&str] = &[
+    "airtel warning: spam", "airtel warning : spam", "airtel warning:spam", "airtel warning", "jio warning: spam",
+    "vi warning: spam", "suspected spam", "warning: spam", "spam alert", "likely spam",
+];
 pub const CARE: &[&str] = &["customer care", "customer support", "helpline", "toll free", "support team"];
 pub const RECEIVE: &[&str] = &["to receive", "receive the money", "receive money", "receive payment", "receive the amount"];
 pub const PIN_OR_QR: &[&str] = &["pin", "scan", "qr", "approve", "accept the request"];

@@ -117,8 +117,16 @@ pub fn analyze(text: &str, from: &str) -> Report {
         cut -= 1;
     }
     let text = &text[..cut];
-    let lower = text.to_ascii_lowercase(); // same byte offsets as `text`
+    let mut lower = text.to_ascii_lowercase(); // same byte offsets as `text`
     let from = from.trim();
+
+    // A network's own SPAM label ("Airtel Warning: SPAM") is evidence, not part of the scam:
+    // note it, then blank it so "Airtel" isn't read as the scammer's disguise.
+    let carrier = rules::CARRIER_SPAM.iter().find_map(|p| lower.find(p).map(|i| (i, i + p.len())));
+    if let Some((a, b)) = carrier {
+        lower.replace_range(a..b, &" ".repeat(b - a));
+    }
+    let lower = lower;
 
     let mut ctx = Ctx { flags: Vec::new() };
     for r in RULES {
@@ -139,6 +147,10 @@ pub fn analyze(text: &str, from: &str) -> Report {
             merged.push(s);
         }
         ctx.add(r.id, r.stage, r.weight, r.title.into(), r.why, merged);
+    }
+
+    if let Some(span) = carrier {
+        ctx.add("carrier_spam", Stage::Disguise, 25, "Your phone network already marked it as spam".into(), "Airtel, Jio and Vi add a SPAM warning when many people have reported the sender. Believe it.", vec![span]);
     }
 
     let inds = indicators::extract(text);
