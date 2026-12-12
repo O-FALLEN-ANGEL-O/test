@@ -1,0 +1,21 @@
+[package]
+name = "scam-xray-api"
+version = "0.1.0"
+edition = "2021"
+description = "Crowd scam list for Scam X-ray: Cloudflare Worker in Rust + D1"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+worker = { version = "0.9", features = ["d1"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+xray-engine = { path = "../engine" }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1

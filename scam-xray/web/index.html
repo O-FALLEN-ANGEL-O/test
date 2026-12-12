@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Scam X-ray</title>
+    <meta name="description" content="Paste a suspicious SMS, WhatsApp message, link or UPI ID. Scam X-ray shows how the scam works, step by step, on your own phone." />
+    <meta name="theme-color" content="#0d1417" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/icon-192.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@600;700&family=IBM+Plex+Mono:wght@400;500&family=Schibsted+Grotesk:wght@400;500;700;800&display=swap" rel="stylesheet" />
+  </head>
+  <body>
+    <header class="top">
+      <a class="mark" href="#check" aria-label="Scam X-ray home">
+        <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="2" y="2" width="28" height="28" rx="4" fill="currentColor"/><path d="M9 9l14 14M23 9L9 23" stroke="var(--film)" stroke-width="3.2" stroke-linecap="round"/></svg>
+        <span>Scam X-ray</span>
+      </a>
+      <nav>
+        <a href="#check">Check</a>
+        <a href="#wall">Report wall</a>
+        <a href="#tricks">Tricks</a>
+        <button id="install" class="ghost" hidden>Install app</button>
+      </nav>
+    </header>
+
+    <main>
+      <section id="check" class="band first">
+        <div class="intro">
+          <h1>Paste the message. See the scam inside it.</h1>
+          <p class="lede">Scam X-ray reads SMS, WhatsApp texts, links and UPI IDs and shows how the trick works, step by step. The check runs on your phone. The message is never uploaded.</p>
+        </div>
+
+        <div class="intake">
+
+          <form id="form" autocomplete="off">
+            <label for="msg">Message</label>
+            <div class="msgbox">
+              <textarea id="msg" rows="7" maxlength="4000" placeholder="Paste or type the message you got"></textarea>
+              <button type="button" id="paste" class="ghost small">Paste</button>
+            </div>
+            <div class="row2">
+              <div>
+                <label for="from">From <span class="opt">(optional)</span></label>
+                <input id="from" placeholder="Number or sender, e.g. AX-HDFCBK-S" maxlength="60" />
+              </div>
+              <div>
+                <span class="label" id="chan-l">Came by</span>
+                <div class="chips" role="radiogroup" aria-labelledby="chan-l" id="channel">
+                  <button type="button" role="radio" data-v="sms" aria-checked="true">SMS</button>
+                  <button type="button" role="radio" data-v="whatsapp" aria-checked="false">WhatsApp</button>
+                  <button type="button" role="radio" data-v="call" aria-checked="false">Call</button>
+                  <button type="button" role="radio" data-v="email" aria-checked="false">Email</button>
+                </div>
+              </div>
+            </div>
+            <div class="actions">
+              <button type="submit" class="primary" id="go">X-ray it</button>
+              <button type="button" class="ghost" id="clear">Clear</button>
+            </div>
+          </form>
+
+          <div class="examples">
+            <span class="label">Try an example</span>
+            <div class="chips wrap" id="examples"></div>
+          </div>
+        </div>
+
+        <div class="lightbox" aria-live="polite">
+          <div class="film" id="film">
+            <div class="film-head">
+              <span id="film-tag">Example</span>
+              <span id="film-id"></span>
+            </div>
+            <div class="film-body">
+              <p class="film-text" id="film-text"></p>
+              <ol class="margin" id="margin"></ol>
+            </div>
+            <div class="scan" aria-hidden="true"></div>
+          </div>
+          <div class="verdict" id="verdict">
+            <svg class="dial" id="dial" viewBox="0 0 120 70" aria-hidden="true"></svg>
+            <div>
+              <p class="v-label" id="v-label"></p>
+              <p class="v-head" id="v-head"></p>
+              <p class="v-line" id="v-line"></p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="band play-band" aria-labelledby="play-h">
+        <div class="inner">
+          <h2 id="play-h">How this scam plays out</h2>
+          <p class="sub" id="play-sub">Every scam has the same five moves. Red quotes are taken from your message.</p>
+          <ol class="play" id="play"></ol>
+          <p class="truth" id="truth"></p>
+        </div>
+      </section>
+
+      <section class="band report-band" aria-labelledby="rep-h">
+        <div class="inner report-grid">
+          <article class="report">
+            <h2 id="rep-h">Report</h2>
+            <dl class="rep-meta" id="rep-meta"></dl>
+            <h3>Findings</h3>
+            <ol class="findings" id="findings"></ol>
+            <h3>Numbers, links and UPI IDs</h3>
+            <div id="inds"></div>
+            <div id="positives"></div>
+          </article>
+
+          <aside class="todo">
+            <h2>What to do now</h2>
+            <ol class="steps" id="steps"></ol>
+            <div class="help">
+              <p><strong>Lost money?</strong> Call <a href="tel:1930" class="big-num">1930</a>, the national cyber fraud helpline, right away. The first hours matter most for freezing the money.</p>
+              <p>Or file a complaint at <a href="https://cybercrime.gov.in" rel="noopener">cybercrime.gov.in</a>. Report fraud calls and SMS on Chakshu at <a href="https://sancharsaathi.gov.in" rel="noopener">sancharsaathi.gov.in</a>.</p>
+            </div>
+            <div class="crowd" id="crowd">
+              <h3>Warn others</h3>
+              <p id="crowd-text">Add this scam's numbers and links to the public report wall.</p>
+              <div class="crowd-actions">
+                <button class="primary" id="report-btn">Report to the wall</button>
+              </div>
+              <p class="fine" id="crowd-status"></p>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <section id="wall" class="band wall-band" aria-labelledby="wall-h">
+        <div class="inner">
+          <h2 id="wall-h">Report wall</h2>
+          <p class="sub">Numbers, links and UPI IDs people have reported. Shown masked; the messages themselves are never stored.</p>
+          <div class="wall-grid">
+            <div class="wall-stats">
+              <h3>Last 30 days, by scam type</h3>
+              <div id="stats"></div>
+            </div>
+            <div class="wall-feed">
+              <h3>Latest reports</h3>
+              <ul id="feed" class="feed"></ul>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="tricks" class="band tricks-band" aria-labelledby="tricks-h">
+        <div class="inner">
+          <h2 id="tricks-h">The tricks, and the truth</h2>
+          <p class="sub">The scam types Scam X-ray knows, with the one fact that breaks each of them.</p>
+          <div class="tricks" id="trick-list"></div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="band foot">
+      <div class="inner foot-grid">
+        <p>Built by <a href="https://praxel.space" rel="noopener">Prajwal D L</a>. The scam engine is written in Rust and runs on your device as WebAssembly; the report wall is a Rust Cloudflare Worker.</p>
+        <p class="fine">Scam X-ray explains patterns; it can't promise a message is safe. When in doubt, call your bank on the number printed on your card. Example messages on this page are written for demonstration.</p>
+      </div>
+    </footer>
+
+    <noscript><p class="band">Scam X-ray needs JavaScript to read messages on your device.</p></noscript>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
